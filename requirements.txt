@@ -1,3 +1,6 @@
+# For app presentation
+streamlit
+
 # Utilities
 numpy
 pandas
@@ -22,4 +25,8 @@ pillow
 # For app presentation
 streamlit
 
+# For edit or modify or cut segments of audio files
+librosa
 
+# Make embeddinggs and match the audio files
+resemblyzer
