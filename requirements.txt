@@ -16,17 +16,15 @@ setuptools<70.0.0
 supabase
 bcrypt
 
-# For QR 
+# For QR
 segno
 
 # For image processing/import
 pillow
 
-# For app presentation
-streamlit
-
 # For edit or modify or cut segments of audio files
 librosa
+soundfile
 
-# Make embeddinggs and match the audio files
+# Make embeddings and match the audio files
 resemblyzer

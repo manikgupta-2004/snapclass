@@ -29,6 +29,61 @@ def style_background_dashboard():
 
                 .stApp {
                     background: #E0E3FF !important;
+                    color: #111827 !important;
+                }
+
+                /* Widget labels & dashboard text over #E0E3FF */
+                .stApp [data-testid="stWidgetLabel"] label,
+                .stApp [data-testid="stWidgetLabel"] p,
+                .stApp [data-testid="stSubheader"] {
+                    color: #111827 !important;
+                }
+
+                /* White background and black text for writing/input areas */
+                .stApp div[data-baseweb="input"],
+                .stApp div[data-baseweb="base-input"],
+                .stApp div[data-baseweb="textarea"],
+                .stApp div[data-baseweb="select"] > div {
+                    background-color: #FFFFFF !important;
+                    border: 1.5px solid #C7CCF5 !important;
+                    border-radius: 1rem !important;
+                }
+
+                .stApp div[data-baseweb="input"] input,
+                .stApp div[data-baseweb="base-input"] input,
+                .stApp div[data-baseweb="textarea"] textarea,
+                .stApp div[data-baseweb="select"] span,
+                .stApp div[data-baseweb="select"] input {
+                    background-color: #FFFFFF !important;
+                    color: #111827 !important;
+                    -webkit-text-fill-color: #111827 !important;
+                    caret-color: #111827 !important;
+                }
+
+                .stApp div[data-baseweb="input"] input::placeholder,
+                .stApp div[data-baseweb="base-input"] input::placeholder,
+                .stApp div[data-baseweb="textarea"] textarea::placeholder {
+                    color: #6B7280 !important;
+                    -webkit-text-fill-color: #6B7280 !important;
+                    opacity: 1 !important;
+                }
+
+                /* Keep password eye toggle compact and offset "Press Enter to apply" to the left */
+                .stApp [data-testid="stTextInputRootElement"] button {
+                    padding: 6px 12px !important;
+                    margin-right: 4px !important;
+                    border-radius: 0.75rem !important;
+                    min-height: 0 !important;
+                    transform: none !important;
+                }
+
+                .stApp [data-testid="stTextInput"]:has(button[aria-label*="password" i]) div:has(> [data-testid="InputInstructions"]) {
+                    right: 4.25rem !important;
+                }
+
+                .stApp [data-testid="InputInstructions"] {
+                    color: #6B7280 !important;
+                    padding-right: 0.35rem !important;
                 }
 
         </style>  
@@ -40,7 +95,6 @@ def style_background_dashboard():
     
 
 def style_base_layout():
-# asdasd
     st.markdown("""
         <style>
         @import url('https://fonts.googleapis.com/css2?family=Climate+Crisis:YEAR@1979&display=swap');
@@ -52,15 +106,15 @@ def style_base_layout():
             #MainMenu, footer, header {
                 visibility: hidden;
             }
-                
+            
             .block-container {
                 padding-top:1.5rem !important;    
             }
-
+            
             h1 {
                 font-family: 'Climate Crisis', sans-serif !important;
                 font-size: 3.5rem !important;
-                line-height:1.1 1important;
+                line-height:1.1 !important;
                 margin-bottom:0rem !important;
             }
                 
@@ -70,7 +124,11 @@ def style_base_layout():
                 font-size: 2rem !important;
                 line-height:0.9 !important;
                 margin-bottom:0rem !important;
-                color: #1F1F2E !important;
+                color: #1F1F2E;
+            }
+
+            h2.snapclass-brand-title {
+                color: #5865F2 !important;
             }
                 
             h3, h4, p {
@@ -106,7 +164,10 @@ def style_base_layout():
                 }
 
             button:hover{
-                transform :scale(1.05)}
+                transform: scale(1.05);
+            }
+
+            
         </style>  
 
                 """

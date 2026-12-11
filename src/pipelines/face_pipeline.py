@@ -1,5 +1,3 @@
-
-
 import dlib
 import numpy as np
 import face_recognition_models
@@ -11,8 +9,7 @@ from src.database.db import get_all_students
 
 @st.cache_resource
 def load_dlib_models():
-    detector = dlib.get_frontal_face_detector() 
-
+    detector = dlib.get_frontal_face_detector()
 
     sp = dlib.shape_predictor(
         face_recognition_models.pose_predictor_model_location()
@@ -24,83 +21,102 @@ def load_dlib_models():
 
     return detector, sp, facerec
 
+
+def _ensure_rgb_uint8(image_np):
+    """Ensure image array is contiguous 8-bit 3-channel RGB for dlib."""
+    arr = np.asarray(image_np)
+    if arr.ndim == 2:
+        arr = np.stack([arr, arr, arr], axis=-1)
+    elif arr.ndim == 3 and arr.shape[2] == 4:
+        arr = arr[:, :, :3]
+    elif arr.ndim == 3 and arr.shape[2] == 1:
+        arr = np.repeat(arr, 3, axis=2)
+    return np.ascontiguousarray(arr, dtype=np.uint8)
+
+
 def get_face_embeddings(image_np):
     detector, sp, facerec = load_dlib_models()
-    faces = detector(image_np, 1)
+    rgb_img = _ensure_rgb_uint8(image_np)
+    faces = detector(rgb_img, 1)
 
-    encodings= []
+    encodings = []
 
     for face in faces:
-        shape = sp(image_np, face)
-        face_descriptor = facerec.compute_face_descriptor(image_np, shape, 1) #128 embedding
-
-        encodings.append(np.array(face_descriptor))
+        shape = sp(rgb_img, face)
+        face_descriptor = facerec.compute_face_descriptor(rgb_img, shape, 1)  # 128-d embedding
+        encodings.append(np.array(face_descriptor, dtype=np.float64))
     return encodings
+
 
 @st.cache_resource
 def get_trained_model():
     X = []
     y = []
 
-
     student_db = get_all_students()
 
     if not student_db:
         return None
-    
+
     for student in student_db:
-        embedding = student.get('face_embedding')
-        if embedding:
-            X.append(np.array(embedding))
-            y.append(student.get('student_id'))
+        embedding = student.get("face_embedding")
+        sid = student.get("student_id")
+        if embedding is not None and len(embedding) == 128 and sid is not None:
+            X.append(np.asarray(embedding, dtype=np.float64))
+            y.append(int(sid))
 
-    if len(X) ==0:
-        return 0
-    
-    clf = SVC(kernel='linear', probability=True, class_weight='balanced')
+    if len(X) == 0:
+        return None
 
-    try:
+    clf = SVC(kernel="linear", class_weight="balanced")
+    is_fitted = False
+
+    if len(set(y)) >= 2:
         clf.fit(X, y)
-    except ValueError:
-        pass
+        is_fitted = True
 
-    return {'clf': clf, 'X':X, "y":y}
+    return {"clf": clf, "is_fitted": is_fitted, "X": X, "y": y}
 
 
 def train_classifier():
-    st.cache_resource.clear()
+    get_trained_model.clear()
     model_data = get_trained_model()
     return bool(model_data)
+
 
 def predict_attendance(class_image_np):
     encodings = get_face_embeddings(class_image_np)
 
     detected_student = {}
-
+    if not encodings:
+        return detected_student, [], 0
 
     model_data = get_trained_model()
 
     if not model_data:
         return detected_student, [], len(encodings)
-    
-    clf = model_data['clf']
-    X_train = model_data['X']
-    y_train = model_data['y']
+
+    clf = model_data["clf"]
+    is_fitted = model_data["is_fitted"]
+    X_train = model_data["X"]
+    y_train = model_data["y"]
 
     all_students = sorted(list(set(y_train)))
+    resemblance_threshold = 0.6
 
     for encoding in encodings:
-        if len(all_students)>= 2:
-            predicted_id= int(clf.predict([encoding])[0])
+        if len(all_students) >= 2 and is_fitted:
+            predicted_id = int(clf.predict([encoding])[0])
         else:
             predicted_id = int(all_students[0])
 
-        student_embedding = X_train[y_train.index(predicted_id)]
+        candidate_embs = [emb for emb, label in zip(X_train, y_train) if label == predicted_id]
+        if not candidate_embs:
+            continue
 
-        best_match_score = np.linalg.norm(student_embedding - encoding)
-
-        resemblance_threshold = 0.6
+        best_match_score = min(float(np.linalg.norm(emb - encoding)) for emb in candidate_embs)
 
         if best_match_score <= resemblance_threshold:
             detected_student[predicted_id] = True
+
     return detected_student, all_students, len(encodings)
