@@ -54,8 +54,27 @@ def create_student(new_name, face_embedding=None, voice_embedding=None):
     return response.data
 
 
+def update_student_biometrics(student_id, face_embedding=None, voice_embedding=None):
+    updates = {}
+    if face_embedding is not None:
+        updates["face_embedding"] = face_embedding
+    if voice_embedding is not None:
+        updates["voice_embedding"] = voice_embedding
+    if not updates:
+        return None
+    response = supabase.table("students").update(updates).eq("student_id", student_id).execute()
+    return response.data[0] if response.data else None
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def create_subject(subject_code, name, section, teacher_id):
-    data = {"subject_code": subject_code, "name": name, "section": section, "teacher_id": teacher_id}
+    clean_code = (subject_code or "").strip().upper()
+    if get_subject_by_code(clean_code):
+        raise ValueError(f"Subject code '{clean_code}' already exists. Please use a unique code.")
+    data = {"subject_code": clean_code, "name": name, "section": section, "teacher_id": teacher_id}
     response = supabase.table("subjects").insert(data).execute()
     return response.data
 
@@ -83,10 +102,13 @@ def get_teacher_subjects(teacher_id):
 
 
 def get_subject_by_code(subject_code):
+    clean_code = (subject_code or "").strip()
+    if not clean_code:
+        return None
     response = (
         supabase.table("subjects")
         .select("subject_id, name, subject_code")
-        .eq("subject_code", subject_code)
+        .ilike("subject_code", _escape_like(clean_code))
         .execute()
     )
     return response.data[0] if response.data else None
@@ -148,7 +170,7 @@ def create_attendance(logs):
 def get_attendance_for_teacher(teacher_id):
     response = (
         supabase.table("attendance_logs")
-        .select("*, subjects!inner(*)")
+        .select("*, subjects!inner(*), students(student_id, name)")
         .eq("subjects.teacher_id", teacher_id)
         .execute()
     )

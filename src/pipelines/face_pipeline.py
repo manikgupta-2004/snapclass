@@ -48,17 +48,15 @@ def get_face_embeddings(image_np):
     return encodings
 
 
-@st.cache_resource
-def get_trained_model():
+def _build_model_data(student_records):
+    """Build SVC classifier and embedding lookup from a list of student dicts."""
+    if not student_records:
+        return None
+
     X = []
     y = []
 
-    student_db = get_all_students()
-
-    if not student_db:
-        return None
-
-    for student in student_db:
+    for student in student_records:
         embedding = student.get("face_embedding")
         sid = student.get("student_id")
         if embedding is not None and len(embedding) == 128 and sid is not None:
@@ -78,20 +76,29 @@ def get_trained_model():
     return {"clf": clf, "is_fitted": is_fitted, "X": X, "y": y}
 
 
+@st.cache_resource
+def get_trained_model():
+    student_db = get_all_students()
+    return _build_model_data(student_db)
+
+
 def train_classifier():
     get_trained_model.clear()
     model_data = get_trained_model()
     return bool(model_data)
 
 
-def predict_attendance(class_image_np):
+def predict_attendance(class_image_np, candidate_students=None):
     encodings = get_face_embeddings(class_image_np)
 
     detected_student = {}
     if not encodings:
         return detected_student, [], 0
 
-    model_data = get_trained_model()
+    if candidate_students is not None:
+        model_data = _build_model_data(candidate_students)
+    else:
+        model_data = get_trained_model()
 
     if not model_data:
         return detected_student, [], len(encodings)

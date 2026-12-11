@@ -8,14 +8,15 @@ SnapClass is a Streamlit-based classroom attendance web application that automat
 
 ### Teacher Portal
 - **Password Authentication**: Register and log in with `bcrypt`-hashed passwords.
-- **Subject Management**: Create courses (`subject_code`, `name`, `section`), view student/session stats, and share enrollment links & QR codes (`segno`) via `?join-code=<code>`.
-- **AI Face Attendance**: Capture classroom snapshots via camera or upload multiple photos, run face detection and 128-D `dlib` face-embedding classification (`SVC` + Euclidean distance threshold), review detected Present/Absent results, and save attendance logs.
-- **AI Voice Attendance**: Record classroom audio (`st.audio_input`), segment speech with `librosa.effects.split`, match speakers against enrolled student voice embeddings (`resemblyzer` cosine similarity), review results, and save attendance logs.
-- **Attendance Records**: View session-by-session attendance summaries across all courses.
+- **Subject Management**: Create courses with unique uppercase codes (`subject_code`, `name`, `section`), view/remove enrolled students (`View Students`), check student/session stats, and share enrollment links & QR codes (`segno`) via `?join-code=<code>`.
+- **AI Face Attendance**: Capture classroom snapshots via camera or upload multiple photos, run face detection and 128-D `dlib` face-embedding classification scoped only to students enrolled in the selected subject, manually tick/untick any student before saving, and save attendance logs.
+- **AI Voice Attendance**: Record classroom audio (`st.audio_input`), segment speech with `librosa.effects.split`, match speakers against enrolled student voice embeddings (`resemblyzer` cosine similarity), manually adjust Present/Absent checkboxes if needed, and save attendance logs.
+- **Attendance Records & CSV Export**: Filter records by subject, inspect student-by-student Present/Absent details for any class session, and download session or full attendance sheets as CSV files.
 
 ### Student Portal
 - **FaceID Login & Registration**: Log in instantaneously via webcam face recognition, or register a new student profile with a face snapshot and optional voice enrollment.
-- **Subject Enrollment & Tracking**: Join courses manually by subject code or automatically via QR code / invite link (`?join-code=<code>`), unenroll from courses, and track attended vs. total classes per subject.
+- **Profile Management (`Face & Voice`)**: Add or update face photos and voice samples anytime directly from the Student Dashboard.
+- **Subject Enrollment & Attendance Tracking**: Join courses by subject code (case-insensitive) or automatically via QR code / invite link (`?join-code=<code>`), unenroll from courses, and track attended classes, attendance percentage, and low-attendance warnings (< 75%) per subject and overall.
 
 ---
 
@@ -37,6 +38,8 @@ snapclass/
     │   ├── dialog_create_subject.py
     │   ├── dialog_enroll.py
     │   ├── dialog_share_subject.py  # Invite link & QR code generator
+    │   ├── dialog_subject_students.py # View & remove enrolled students
+    │   ├── dialog_update_biometrics.py # Student Face & Voice profile update
     │   ├── dialog_voice_attendance.py
     │   ├── footer.py
     │   ├── header.py

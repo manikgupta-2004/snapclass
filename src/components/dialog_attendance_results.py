@@ -4,8 +4,33 @@ from src.database.db import create_attendance, format_db_error
 
 
 def show_attendance_result(df, logs):
-    st.write("Please review attendance before confirming.")
-    st.dataframe(df, hide_index=True, width="stretch")
+    st.write("Review and toggle any student's attendance before confirming.")
+
+    editor_df = df.copy()
+    if "Present" not in editor_df.columns:
+        editor_df["Present"] = editor_df["Status"].astype(str).str.contains("Present", na=False)
+        editor_df = editor_df.drop(columns=["Status"], errors="ignore")
+
+    ts_key = logs[0]["timestamp"] if logs else "empty"
+    editor_key = f"attendance_editor_{ts_key}_{len(editor_df)}"
+
+    edited_df = st.data_editor(
+        editor_df,
+        key=editor_key,
+        hide_index=True,
+        width="stretch",
+        disabled=["Name", "ID", "Source"],
+        column_config={
+            "Present": st.column_config.CheckboxColumn(
+                "Present",
+                help="Check to mark student present; uncheck to mark absent.",
+                default=False,
+            )
+        },
+    )
+
+    present_count = int(edited_df["Present"].sum()) if not edited_df.empty else 0
+    st.caption(f"Marked Present: **{present_count} / {len(edited_df)}** students")
 
     col1, col2 = st.columns(2)
 
@@ -20,8 +45,24 @@ def show_attendance_result(df, logs):
             if not logs:
                 st.warning("No attendance records to save.")
                 return
+
+            presence_by_id = {
+                int(row["ID"]): bool(row["Present"])
+                for _, row in edited_df.iterrows()
+            }
+            updated_logs = [
+                {
+                    **log,
+                    "is_present": presence_by_id.get(
+                        int(log["student_id"]),
+                        bool(log.get("is_present", False)),
+                    ),
+                }
+                for log in logs
+            ]
+
             try:
-                create_attendance(logs)
+                create_attendance(updated_logs)
                 st.toast("Attendance taken")
                 st.session_state.attendance_images = []
                 st.session_state.voice_attendance_results = None

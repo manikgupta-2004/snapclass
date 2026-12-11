@@ -5,6 +5,7 @@ import streamlit as st
 from PIL import Image, ImageOps
 
 from src.components.dialog_enroll import enroll_dialog
+from src.components.dialog_update_biometrics import update_biometrics_dialog
 from src.components.footer import footer_dashboard
 from src.components.header import header_dashboard
 from src.components.subject_card import subject_card
@@ -37,12 +38,15 @@ def student_dashboard():
 
     st.space()
 
-    c1, c2 = st.columns(2)
+    c1, c2, c3 = st.columns([2, 1, 1], vertical_alignment="center")
     with c1:
         st.header("Your Enrolled Subjects")
     with c2:
-        if st.button("Enroll in Subject", type="primary", width="stretch"):
+        if st.button("Enroll in Subject", type="primary", width="stretch", icon=":material/add:"):
             enroll_dialog()
+    with c3:
+        if st.button("Face & Voice", type="secondary", width="stretch", icon=":material/face:"):
+            update_biometrics_dialog()
 
     st.divider()
 
@@ -71,6 +75,19 @@ def student_dashboard():
     if not subjects:
         st.info("You haven't enrolled in any subjects yet. Click 'Enroll in Subject' above to join one!")
     else:
+        total_classes_all = sum(stats_map.get(s["subjects"]["subject_id"], {}).get("total", 0) for s in subjects if s.get("subjects"))
+        attended_all = sum(stats_map.get(s["subjects"]["subject_id"], {}).get("attended", 0) for s in subjects if s.get("subjects"))
+        if total_classes_all > 0:
+            overall_pct = (attended_all / total_classes_all) * 100
+            summary_msg = (
+                f"Overall Attendance: **{attended_all} / {total_classes_all}** classes "
+                f"(**{overall_pct:.0f}%**)"
+            )
+            if overall_pct < 75:
+                st.warning(f"⚠️ {summary_msg} — Below 75%!")
+            else:
+                st.info(f"📊 {summary_msg}")
+
         cols = st.columns(2)
         for i, sub_node in enumerate(subjects):
             sub = sub_node.get("subjects")
@@ -79,8 +96,15 @@ def student_dashboard():
             sid = sub["subject_id"]
 
             stats = stats_map.get(sid, {"total": 0, "attended": 0})
+            total_cls = stats["total"]
+            attended_cls = stats["attended"]
+            pct = (attended_cls / total_cls) * 100 if total_cls > 0 else None
+            pct_label = f"{pct:.0f}%" if pct is not None else "N/A"
+            pct_icon = ("🟢" if pct >= 75 else "⚠️") if pct is not None else "📊"
 
-            def unenroll_button(student_id=student_id, sid=sid, sub_name=sub["name"]):
+            def card_footer(student_id=student_id, sid=sid, sub_name=sub["name"], pct=pct):
+                if pct is not None and pct < 75:
+                    st.warning(f"Low attendance ({pct:.0f}%) — try to stay above 75%!")
                 if st.button(
                     "Unenroll from this course",
                     key=f"unenroll_{sid}",
@@ -101,10 +125,11 @@ def student_dashboard():
                     code=sub["subject_code"],
                     section=sub["section"],
                     stats=[
-                        ("📅", "Total", stats["total"]),
-                        ("✅", "Attended", stats["attended"]),
+                        ("📅", "Total", total_cls),
+                        ("✅", "Attended", attended_cls),
+                        (pct_icon, "Attendance", pct_label),
                     ],
-                    footer_callback=unenroll_button,
+                    footer_callback=card_footer,
                 )
     footer_dashboard()
 

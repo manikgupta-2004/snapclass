@@ -10,6 +10,7 @@ from src.components.dialog_add_photo import add_photos_dialog
 from src.components.dialog_attendance_results import attendance_result_dialog
 from src.components.dialog_create_subject import create_subject_dialog
 from src.components.dialog_share_subject import share_subject_dialog
+from src.components.dialog_subject_students import subject_students_dialog
 from src.components.dialog_voice_attendance import voice_attendance_dialog
 from src.components.footer import footer_dashboard
 from src.components.header import header_dashboard
@@ -158,18 +159,6 @@ def teacher_tab_take_attendance():
         ):
             with st.spinner("Deep scanning classroom photos..."):
                 try:
-                    all_detected_ids = {}
-
-                    for idx, img in enumerate(st.session_state.attendance_images):
-                        upright_img = ImageOps.exif_transpose(img).convert("RGB")
-                        img_np = np.array(upright_img)
-                        detected, _, _ = predict_attendance(img_np)
-
-                        if detected:
-                            for sid in detected.keys():
-                                student_id = int(sid)
-                                all_detected_ids.setdefault(student_id, []).append(f"Photo {idx + 1}")
-
                     enrolled_students = get_enrolled_students_for_subject(selected_subject_id)
                 except Exception as e:
                     st.error(f"Face analysis failed: {format_db_error(e)}")
@@ -179,38 +168,60 @@ def teacher_tab_take_attendance():
                     if not enrolled_students:
                         st.warning("No students enrolled in this course")
                     else:
-                        results, attendance_to_log = [], []
-                        current_timestamp = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+                        candidate_students = [
+                            node["students"] for node in enrolled_students if node.get("students")
+                        ]
+                        all_detected_ids = {}
+                        scan_ok = True
 
-                        for node in enrolled_students:
-                            student = node.get("students")
-                            if not student:
-                                continue
-                            sources = all_detected_ids.get(int(student["student_id"]), [])
-                            is_present = len(sources) > 0
+                        try:
+                            for idx, img in enumerate(st.session_state.attendance_images):
+                                upright_img = ImageOps.exif_transpose(img).convert("RGB")
+                                img_np = np.array(upright_img)
+                                detected, _, _ = predict_attendance(
+                                    img_np, candidate_students=candidate_students
+                                )
 
-                            results.append(
-                                {
-                                    "Name": student["name"],
-                                    "ID": student["student_id"],
-                                    "Source": ", ".join(sources) if is_present else "-",
-                                    "Status": "✅ Present" if is_present else "❌ Absent",
-                                }
-                            )
+                                if detected:
+                                    for sid in detected.keys():
+                                        student_id = int(sid)
+                                        all_detected_ids.setdefault(student_id, []).append(
+                                            f"Photo {idx + 1}"
+                                        )
+                        except Exception as e:
+                            st.error(f"Face analysis failed: {format_db_error(e)}")
+                            scan_ok = False
 
-                            attendance_to_log.append(
-                                {
-                                    "student_id": student["student_id"],
-                                    "subject_id": selected_subject_id,
-                                    "timestamp": current_timestamp,
-                                    "is_present": bool(is_present),
-                                }
-                            )
+                        if scan_ok:
+                            results, attendance_to_log = [], []
+                            current_timestamp = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
-                        if results:
-                            attendance_result_dialog(pd.DataFrame(results), attendance_to_log)
-                        else:
-                            st.warning("No valid enrolled student profiles found in this course.")
+                            for student in candidate_students:
+                                sources = all_detected_ids.get(int(student["student_id"]), [])
+                                is_present = len(sources) > 0
+
+                                results.append(
+                                    {
+                                        "Name": student["name"],
+                                        "ID": student["student_id"],
+                                        "Source": ", ".join(sources) if is_present else "-",
+                                        "Status": "✅ Present" if is_present else "❌ Absent",
+                                    }
+                                )
+
+                                attendance_to_log.append(
+                                    {
+                                        "student_id": student["student_id"],
+                                        "subject_id": selected_subject_id,
+                                        "timestamp": current_timestamp,
+                                        "is_present": bool(is_present),
+                                    }
+                                )
+
+                            if results:
+                                attendance_result_dialog(pd.DataFrame(results), attendance_to_log)
+                            else:
+                                st.warning("No valid enrolled student profiles found in this course.")
 
     with c3:
         if st.button("Use Voice Attendance", type="primary", width="stretch", icon=":material/mic:"):
@@ -240,10 +251,27 @@ def teacher_tab_manage_subjects():
                 ("🕰️", "Classes", sub["total_classes"]),
             ]
 
-            def share_btn(s=sub):
-                btn_key = f"share_{s.get('subject_id', s['subject_code'])}"
-                if st.button(f"Share Code: {s['name']}", key=btn_key, icon=":material/share:"):
-                    share_subject_dialog(s["name"], s["subject_code"])
+            def card_actions(s=sub):
+                b1, b2 = st.columns(2)
+                with b1:
+                    share_key = f"share_{s.get('subject_id', s['subject_code'])}"
+                    if st.button(
+                        f"Share Code: {s['name']}",
+                        key=share_key,
+                        width="stretch",
+                        icon=":material/share:",
+                    ):
+                        share_subject_dialog(s["name"], s["subject_code"])
+                with b2:
+                    stu_key = f"students_{s.get('subject_id', s['subject_code'])}"
+                    if st.button(
+                        f"View Students ({s['total_students']})",
+                        key=stu_key,
+                        type="secondary",
+                        width="stretch",
+                        icon=":material/group:",
+                    ):
+                        subject_students_dialog(s["subject_id"], s["name"], s["subject_code"])
                 st.space()
 
             subject_card(
@@ -251,7 +279,7 @@ def teacher_tab_manage_subjects():
                 code=sub["subject_code"],
                 section=sub["section"],
                 stats=stats,
-                footer_callback=share_btn,
+                footer_callback=card_actions,
             )
     else:
         st.info("No subjects found. Create one above.")
@@ -277,6 +305,8 @@ def teacher_tab_attendance_records():
     for r in records:
         ts = r.get("timestamp")
         subj = r.get("subjects") or {}
+        stu = r.get("students") or {}
+        is_present = bool(r.get("is_present", False))
         formatted_time = "N/A"
         if ts:
             try:
@@ -288,21 +318,39 @@ def teacher_tab_attendance_records():
             {
                 "ts_group": ts.split(".")[0] if ts else "",
                 "Time": formatted_time,
+                "subject_id": subj.get("subject_id"),
                 "Subject": subj.get("name", "Unknown"),
                 "Subject Code": subj.get("subject_code", "-"),
-                "is_present": bool(r.get("is_present", False)),
+                "Student ID": r.get("student_id"),
+                "Student Name": stu.get("name") or f"Student #{r.get('student_id')}",
+                "is_present": is_present,
+                "Status": "Present" if is_present else "Absent",
+                "Status Display": "✅ Present" if is_present else "❌ Absent",
             }
         )
 
     df = pd.DataFrame(data)
 
+    subject_choices = ["All Subjects"] + sorted(
+        {f"{row['Subject']} ({row['Subject Code']})" for _, row in df.iterrows()}
+    )
+    selected_filter = st.selectbox("Filter by Subject", options=subject_choices)
+
+    if selected_filter != "All Subjects":
+        filtered_df = df[
+            (df["Subject"] + " (" + df["Subject Code"] + ")") == selected_filter
+        ]
+    else:
+        filtered_df = df
+
     summary = (
-        df.groupby(["ts_group", "Time", "Subject", "Subject Code"])
+        filtered_df.groupby(["ts_group", "Time", "subject_id", "Subject", "Subject Code"], dropna=False)
         .agg(
             Present_Count=("is_present", "sum"),
             Total_Count=("is_present", "count"),
         )
         .reset_index()
+        .sort_values(by="ts_group", ascending=False)
     )
 
     summary["Attendance Stats"] = (
@@ -313,11 +361,64 @@ def teacher_tab_attendance_records():
         + " Students"
     )
 
-    display_df = summary.sort_values(by="ts_group", ascending=False)[
-        ["Time", "Subject", "Subject Code", "Attendance Stats"]
-    ]
-
+    display_df = summary[["Time", "Subject", "Subject Code", "Attendance Stats"]]
     st.dataframe(display_df, width="stretch", hide_index=True)
+
+    st.divider()
+    st.subheader("Student-by-Student Details")
+
+    session_options = {}
+    for _, row in summary.iterrows():
+        label = f"{row['Time']} — {row['Subject']} ({row['Subject Code']})"
+        session_options[label] = (row["ts_group"], row["subject_id"], row["Subject Code"])
+
+    selected_session_label = st.selectbox(
+        "Select a class session to view students",
+        options=list(session_options.keys()),
+    )
+    sel_ts, sel_sub_id, sel_code = session_options[selected_session_label]
+
+    session_df = filtered_df[
+        (filtered_df["ts_group"] == sel_ts) & (filtered_df["subject_id"] == sel_sub_id)
+    ].sort_values(by="Student Name")
+
+    st.dataframe(
+        session_df[["Student Name", "Student ID", "Status Display"]].rename(
+            columns={"Status Display": "Status"}
+        ),
+        width="stretch",
+        hide_index=True,
+    )
+
+    dl_col1, dl_col2 = st.columns(2)
+    export_cols = ["Time", "Subject", "Subject Code", "Student ID", "Student Name", "Status"]
+
+    with dl_col1:
+        session_csv = session_df[export_cols].to_csv(index=False).encode("utf-8")
+        safe_date = (sel_ts or "session").replace(":", "-")
+        st.download_button(
+            "Download Session CSV",
+            data=session_csv,
+            file_name=f"{sel_code}_{safe_date}_attendance.csv",
+            mime="text/csv",
+            width="stretch",
+            icon=":material/download:",
+        )
+
+    with dl_col2:
+        all_csv = (
+            filtered_df.sort_values(by=["ts_group", "Student Name"], ascending=[False, True])[export_cols]
+            .to_csv(index=False)
+            .encode("utf-8")
+        )
+        st.download_button(
+            "Download All Records CSV",
+            data=all_csv,
+            file_name="snapclass_attendance_records.csv",
+            mime="text/csv",
+            width="stretch",
+            icon=":material/download:",
+        )
 
 
 def login_teacher(username, password):
