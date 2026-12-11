@@ -1,3 +1,4 @@
+import io
 import time
 
 import numpy as np
@@ -32,8 +33,8 @@ def student_dashboard():
         st.subheader(f"Welcome, {student_data['name']} ")
         if st.button("Logout", type="secondary", key="student_logout_btn", shortcut="control+backspace"):
             st.session_state["is_logged_in"] = False
-            st.session_state.pop("user_role", None)
-            st.session_state.pop("student_data", None)
+            for k in ("user_role", "student_data", "student_auth_mode", "pending_reg_photo_bytes"):
+                st.session_state.pop(k, None)
             st.rerun()
 
     st.space()
@@ -134,6 +135,154 @@ def student_dashboard():
     footer_dashboard()
 
 
+def _student_login_view():
+    st.header("Login using FaceID", text_alignment="center")
+    st.caption(
+        "Look at the camera in good lighting and take a photo to log in. "
+        "First time here? Click **New Student? Register** above."
+    )
+
+    photo_source = st.camera_input("Position your face in the center", key="student_login_cam")
+
+    if not photo_source:
+        return
+
+    img = np.array(ImageOps.exif_transpose(Image.open(photo_source)).convert("RGB"))
+
+    with st.spinner("AI is scanning..."):
+        try:
+            detected, _, num_faces = predict_attendance(img)
+        except Exception as e:
+            st.error(f"Face recognition unavailable: {format_db_error(e)}")
+            return
+
+        if num_faces == 0:
+            st.warning("No face found! Please move into brighter light and click **Clear photo** to retry.")
+            return
+        if num_faces > 1:
+            st.warning("Multiple faces found. Please make sure only you are in frame.")
+            return
+
+        if detected:
+            student_id = list(detected.keys())[0]
+            try:
+                all_students = get_all_students()
+            except Exception as e:
+                st.error(f"Could not verify student profile: {format_db_error(e)}")
+                return
+
+            student = next((s for s in all_students if s["student_id"] == student_id), None)
+
+            if student:
+                st.session_state.is_logged_in = True
+                st.session_state.user_role = "student"
+                st.session_state.student_data = student
+                st.session_state.pop("pending_reg_photo_bytes", None)
+                st.toast(f"Welcome Back {student['name']}")
+                time.sleep(1)
+                st.rerun()
+            else:
+                train_classifier()
+
+        st.session_state["pending_reg_photo_bytes"] = photo_source.getvalue()
+        st.info(
+            "Face not recognized! Click **Clear photo** to try again in better lighting, "
+            "or register as a new student using this photo."
+        )
+        if st.button(
+            "New Student? Register with this photo",
+            type="primary",
+            width="stretch",
+            key="switch_to_register_btn",
+            icon=":material/person_add:",
+        ):
+            st.session_state.student_auth_mode = "register"
+            st.rerun()
+
+
+def _student_register_view():
+    st.header("Register Student Profile", text_alignment="center")
+    st.caption("Enter your name, capture a clear face photo, and optionally add your voice.")
+
+    with st.container(border=True):
+        new_name = st.text_input("Enter your name", placeholder="E.g. Manik Gupta", key="student_reg_name")
+
+        pending_bytes = st.session_state.get("pending_reg_photo_bytes")
+        reg_photo_bytes = None
+
+        if pending_bytes:
+            st.image(pending_bytes, caption="Captured face photo", width=260)
+            if st.button("Take a different photo", type="tertiary", key="retake_reg_photo_btn"):
+                st.session_state.pop("pending_reg_photo_bytes", None)
+                st.rerun()
+            reg_photo_bytes = pending_bytes
+        else:
+            cam_photo = st.camera_input("Take a clear photo of your face", key="student_reg_cam")
+            if cam_photo is not None:
+                reg_photo_bytes = cam_photo.getvalue()
+
+        st.subheader("Optional : Voice Enrollment")
+        st.info("Record a short phrase so your teacher can also take attendance by voice.")
+
+        audio_data = None
+        try:
+            audio_data = st.audio_input(
+                "Record a short phrase like 'I am present, my name is Manik'",
+                key="student_reg_audio",
+            )
+        except Exception:
+            st.error("Audio input failed!")
+
+        if st.button("Create Account", type="primary", width="stretch", key="student_create_account_btn"):
+            clean_name = (new_name or "").strip()
+            if not clean_name:
+                st.warning("Please enter your name!")
+                return
+            if not reg_photo_bytes:
+                st.warning("Please take a photo of your face first!")
+                return
+
+            with st.spinner("Creating profile..."):
+                reg_img = np.array(
+                    ImageOps.exif_transpose(Image.open(io.BytesIO(reg_photo_bytes))).convert("RGB")
+                )
+                encodings = get_face_embeddings(reg_img)
+                if not encodings:
+                    st.error("Couldn't detect your face clearly. Please retake in better lighting.")
+                    return
+                if len(encodings) > 1:
+                    st.warning("Multiple faces found. Please take a photo with only you in frame.")
+                    return
+
+                face_emb = encodings[0].tolist()
+                voice_emb = None
+                if audio_data:
+                    voice_emb = get_voice_embedding(audio_data.getvalue())
+
+                try:
+                    response_data = create_student(
+                        clean_name,
+                        face_embedding=face_emb,
+                        voice_embedding=voice_emb,
+                    )
+                except Exception as e:
+                    st.error(f"Could not create student profile: {format_db_error(e)}")
+                    response_data = None
+
+                if response_data:
+                    try:
+                        train_classifier()
+                    except Exception:
+                        pass
+                    st.session_state.is_logged_in = True
+                    st.session_state.user_role = "student"
+                    st.session_state.student_data = response_data[0]
+                    st.session_state.pop("pending_reg_photo_bytes", None)
+                    st.toast(f"Profile Created! Hi {clean_name}!")
+                    time.sleep(1)
+                    st.rerun()
+
+
 def student_screen():
     style_background_dashboard()
     style_base_layout()
@@ -148,110 +297,44 @@ def student_screen():
     with c2:
         if st.button("Go back to Home", type="secondary", key="student_home_back_btn", shortcut="control+backspace"):
             st.session_state["login_type"] = None
+            for k in ("student_auth_mode", "pending_reg_photo_bytes"):
+                st.session_state.pop(k, None)
             st.query_params.clear()
             st.rerun()
 
-    st.header("Login using FaceID", text_alignment="center")
+    if "student_auth_mode" not in st.session_state:
+        st.session_state.student_auth_mode = "login"
+
+    m1, m2 = st.columns(2)
+    with m1:
+        login_type = "primary" if st.session_state.student_auth_mode == "login" else "tertiary"
+        if st.button(
+            "Login with FaceID",
+            type=login_type,
+            width="stretch",
+            key="student_mode_login",
+            icon=":material/face:",
+        ):
+            st.session_state.student_auth_mode = "login"
+            st.session_state.pop("pending_reg_photo_bytes", None)
+            st.rerun()
+    with m2:
+        reg_type = "primary" if st.session_state.student_auth_mode == "register" else "tertiary"
+        if st.button(
+            "New Student? Register",
+            type=reg_type,
+            width="stretch",
+            key="student_mode_register",
+            icon=":material/person_add:",
+        ):
+            st.session_state.student_auth_mode = "register"
+            st.rerun()
+
     st.space()
-    st.space()
 
-    show_registration = False
-    photo_source = st.camera_input("Position your face in the center")
-
-    if photo_source:
-        img = np.array(ImageOps.exif_transpose(Image.open(photo_source)).convert("RGB"))
-
-        with st.spinner("AI is scanning..."):
-            try:
-                detected, _, num_faces = predict_attendance(img)
-            except Exception as e:
-                st.error(f"Face recognition unavailable: {format_db_error(e)}")
-                footer_dashboard()
-                return
-
-            if num_faces == 0:
-                st.warning("Face not found!")
-            elif num_faces > 1:
-                st.warning("Multiple faces found")
-            else:
-                if detected:
-                    student_id = list(detected.keys())[0]
-                    try:
-                        all_students = get_all_students()
-                    except Exception as e:
-                        st.error(f"Could not verify student profile: {format_db_error(e)}")
-                        footer_dashboard()
-                        return
-
-                    student = next((s for s in all_students if s["student_id"] == student_id), None)
-
-                    if student:
-                        st.session_state.is_logged_in = True
-                        st.session_state.user_role = "student"
-                        st.session_state.student_data = student
-                        st.toast(f"Welcome Back {student['name']}")
-                        time.sleep(1)
-                        st.rerun()
-                    else:
-                        train_classifier()
-                        st.info("Face profile needs registration. Please register below.")
-                        show_registration = True
-                else:
-                    st.info("Face not recognized! You might be a new student!")
-                    show_registration = True
-
-    if show_registration:
-        with st.container(border=True):
-            st.header("Register new Profile")
-            new_name = st.text_input("Enter your name", placeholder="E.g. Manik Gupta")
-
-            st.subheader("Optional : Voice Enrollment")
-            st.info("Enroll for voice only attendance")
-
-            audio_data = None
-
-            try:
-                audio_data = st.audio_input("Record a short phrase like I am present, My name is Manik.")
-            except Exception:
-                st.error("Audio input failed!")
-
-            if st.button("Create Account", type="primary"):
-                clean_name = (new_name or "").strip()
-                if clean_name:
-                    with st.spinner("Creating profile..."):
-                        reg_img = np.array(ImageOps.exif_transpose(Image.open(photo_source)).convert("RGB"))
-                        encodings = get_face_embeddings(reg_img)
-                        if encodings:
-                            face_emb = encodings[0].tolist()
-
-                            voice_emb = None
-                            if audio_data:
-                                voice_emb = get_voice_embedding(audio_data.getvalue())
-
-                            try:
-                                response_data = create_student(
-                                    clean_name,
-                                    face_embedding=face_emb,
-                                    voice_embedding=voice_emb,
-                                )
-                            except Exception as e:
-                                st.error(f"Could not create student profile: {format_db_error(e)}")
-                                response_data = None
-
-                            if response_data:
-                                try:
-                                    train_classifier()
-                                except Exception:
-                                    pass
-                                st.session_state.is_logged_in = True
-                                st.session_state.user_role = "student"
-                                st.session_state.student_data = response_data[0]
-                                st.toast(f"Profile Created! Hi {clean_name}!")
-                                time.sleep(1)
-                                st.rerun()
-                        else:
-                            st.error("Couldn't capture your facial features for registration")
-                else:
-                    st.warning("Please enter your name!")
+    if st.session_state.student_auth_mode == "login":
+        _student_login_view()
+    else:
+        _student_register_view()
 
     footer_dashboard()
