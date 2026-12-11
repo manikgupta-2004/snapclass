@@ -11,6 +11,7 @@ from src.components.dialog_attendance_results import attendance_result_dialog
 from src.components.dialog_create_subject import create_subject_dialog
 from src.components.dialog_share_subject import share_subject_dialog
 from src.components.dialog_subject_students import subject_students_dialog
+from src.components.dialog_teacher_settings import teacher_settings_dialog
 from src.components.dialog_voice_attendance import voice_attendance_dialog
 from src.components.footer import footer_dashboard
 from src.components.header import header_dashboard
@@ -47,17 +48,34 @@ def teacher_dashboard():
         header_dashboard()
     with c2:
         st.subheader(f"Welcome, {teacher_data['name']} ")
-        if st.button("Logout", type="secondary", key="teacher_logout_btn", shortcut="control+backspace"):
-            for key in (
-                "teacher_data",
-                "user_role",
-                "attendance_images",
-                "voice_attendance_results",
-                "current_teacher_tab",
+        b_set, b_out = st.columns(2)
+        with b_set:
+            if st.button(
+                "Settings",
+                type="primary",
+                key="teacher_settings_btn",
+                width="stretch",
+                icon=":material/settings:",
             ):
-                st.session_state.pop(key, None)
-            st.session_state["is_logged_in"] = False
-            st.rerun()
+                teacher_settings_dialog()
+        with b_out:
+            if st.button(
+                "Logout",
+                type="secondary",
+                key="teacher_logout_btn",
+                width="stretch",
+                shortcut="control+backspace",
+            ):
+                for key in (
+                    "teacher_data",
+                    "user_role",
+                    "attendance_images",
+                    "voice_attendance_results",
+                    "current_teacher_tab",
+                ):
+                    st.session_state.pop(key, None)
+                st.session_state["is_logged_in"] = False
+                st.rerun()
 
     st.space()
 

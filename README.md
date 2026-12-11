@@ -7,7 +7,7 @@ SnapClass is a Streamlit-based classroom attendance web application that automat
 ## Features
 
 ### Teacher Portal
-- **Password Authentication**: Register and log in with `bcrypt`-hashed passwords.
+- **Password Authentication & Account Settings**: Register and log in with `bcrypt`-hashed passwords, update your display name or password, transfer a subject to another teacher account, or delete your account cleanly.
 - **Subject Management**: Create courses with unique uppercase codes (`subject_code`, `name`, `section`), view/remove enrolled students (`View Students`), check student/session stats, and share enrollment links & QR codes (`segno`) via `?join-code=<code>`.
 - **AI Face Attendance**: Capture classroom snapshots via camera or upload multiple photos, run face detection and 128-D `dlib` face-embedding classification scoped only to students enrolled in the selected subject, manually tick/untick any student before saving, and save attendance logs.
 - **AI Voice Attendance**: Record classroom audio (`st.audio_input`), segment speech with `librosa.effects.split`, match speakers against enrolled student voice embeddings (`resemblyzer` cosine similarity), manually adjust Present/Absent checkboxes if needed, and save attendance logs.
@@ -39,6 +39,7 @@ snapclass/
     │   ├── dialog_enroll.py
     │   ├── dialog_share_subject.py  # Invite link & QR code generator
     │   ├── dialog_subject_students.py # View & remove enrolled students
+    │   ├── dialog_teacher_settings.py # Update profile, transfer subject, delete account
     │   ├── dialog_update_biometrics.py # Student Face & Voice profile update
     │   ├── dialog_voice_attendance.py
     │   ├── footer.py

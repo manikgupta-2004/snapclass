@@ -43,6 +43,37 @@ def teacher_login(username, password):
     return None
 
 
+def update_teacher_profile(teacher_id, new_name=None, new_password=None):
+    updates = {}
+    if new_name is not None and new_name.strip():
+        updates["name"] = new_name.strip()
+    if new_password:
+        updates["password"] = hash_pass(new_password)
+    if not updates:
+        return None
+    response = supabase.table("teachers").update(updates).eq("teacher_id", teacher_id).execute()
+    return response.data[0] if response.data else None
+
+
+def transfer_subject_to_teacher(subject_id, new_teacher_username):
+    clean_username = (new_teacher_username or "").strip()
+    if not clean_username:
+        raise ValueError("Please enter the new teacher's username.")
+    res = supabase.table("teachers").select("*").eq("username", clean_username).execute()
+    if not res.data:
+        raise ValueError(f"Teacher username '{clean_username}' not found.")
+    target_teacher = res.data[0]
+    supabase.table("subjects").update({"teacher_id": target_teacher["teacher_id"]}).eq("subject_id", subject_id).execute()
+    return target_teacher
+
+
+def delete_teacher_account(teacher_id):
+    # Remove teacher's subjects first so subject codes are freed cleanly (cascades enrollments/logs)
+    supabase.table("subjects").delete().eq("teacher_id", teacher_id).execute()
+    response = supabase.table("teachers").delete().eq("teacher_id", teacher_id).execute()
+    return response.data
+
+
 def get_all_students():
     response = supabase.table("students").select("*").execute()
     return response.data
